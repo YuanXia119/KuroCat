@@ -7147,6 +7147,10 @@ body.visit-outgoing-invite-priority #hud-mode-toast {
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.56);
 }
 
+.visit-toy-popover #btn-toy-snap {
+  grid-column: 1 / -1;
+}
+
 .visit-pose-popover {
   position: absolute;
   left: 50%;

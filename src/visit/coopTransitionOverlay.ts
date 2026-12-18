@@ -4,7 +4,7 @@
  * Uses strictly `transform` and `opacity` transitions (zero layout thrash) for 60fps smoothness.
  */
 
-export type CoopTransitionGame = 'fishing' | 'cafe' | 'piano';
+export type CoopTransitionGame = 'fishing' | 'cafe' | 'piano' | 'gomoku';
 
 export interface CoopKeyGuideInfo {
   side: 'left' | 'right' | 'both';
@@ -84,6 +84,16 @@ const GAME_META: Record<
     accentB: '#a78bfa',
     glow: 'rgba(196, 181, 253, 0.36)',
     border: 'rgba(250, 204, 21, 0.50)',
+  },
+  gomoku: {
+    icon: '⚫',
+    defaultTitle: '双猫五子棋',
+    defaultSub: '正在铺开木质棋盘与黑白棋盒…',
+    defaultGo: '⚫ 落子！',
+    accentA: '#f59e0b',
+    accentB: '#fbbf24',
+    glow: 'rgba(245, 158, 11, 0.34)',
+    border: 'rgba(251, 191, 36, 0.50)',
   },
 };
 

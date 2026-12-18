@@ -4,7 +4,7 @@ import type { FishingCatchId } from '../../fishingTypes';
 import type { CustomCatParts2D } from '../../wardrobeTypes';
 import type { VisitCatAppearance } from '../visitTypes';
 
-export type CoopDemoTabId = 'social' | 'tail' | 'fishing' | 'cafe';
+export type CoopDemoTabId = 'social' | 'tail' | 'fishing' | 'cafe' | 'gomoku';
 
 export interface CoopDesktopMountConfig {
   role?: 'host' | 'guest';

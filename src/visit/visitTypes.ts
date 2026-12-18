@@ -4,7 +4,7 @@ import type { CatSkinConfig } from '../catSkins';
 import type { AccessorySlot, AccessoryTabSlot, AccessoryTransform, CustomCatParts2D } from '../wardrobeTypes';
 
 export type VisitHubTab = 'desk' | 'piano';
-export type VisitCoopGameId = 'fishing' | 'cafe';
+export type VisitCoopGameId = 'fishing' | 'cafe' | 'gomoku';
 export type VisitRoomRole = 'host' | 'guest';
 export type VisitGuestDockMode = 'co-type' | 'beside' | 'stack' | 'stack-host-top' | 'free' | 'edge-left' | 'edge-right';
 export type VisitDoorPolicy = 'all' | 'friends' | 'dnd';

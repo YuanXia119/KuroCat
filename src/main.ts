@@ -5018,7 +5018,7 @@ function stopVisitCoopDesktop(fromRemote = false): void {
 
   clearVisitCoopStageReadyTimer();
   const curOverlayGame = coopTransitionOverlay.getCurrentGame();
-  if (curOverlayGame === 'fishing' || curOverlayGame === 'cafe') {
+  if (curOverlayGame === 'fishing' || curOverlayGame === 'cafe' || curOverlayGame === 'gomoku') {
     coopTransitionOverlay.hide(true);
   }
 
@@ -5031,7 +5031,7 @@ function stopVisitCoopDesktop(fromRemote = false): void {
   ) {
     visitCoopExitNotifiedSeq = prevSessionSeq;
     desktopVisit?.sendCoopRelay({
-      t: prevGame === 'cafe' ? 'v_cafe_exit' : 'v_fish_exit',
+      t: prevGame === 'cafe' ? 'v_cafe_exit' : prevGame === 'gomoku' ? 'v_gomoku_exit' : 'v_fish_exit',
     });
   }
 
@@ -5073,7 +5073,7 @@ function stopVisitCoopDesktop(fromRemote = false): void {
   }
   if (wasActive) {
     const activeHostId = interactiveSceneHost.getActiveId();
-    if (activeHostId === 'dual-fishing' || activeHostId === 'dual-cafe') {
+    if (activeHostId === 'dual-fishing' || activeHostId === 'dual-cafe' || activeHostId === 'dual-gomoku') {
       interactiveSceneHost.deactivate(activeHostId);
     }
     void syncAquariumWindowForFishingState();
@@ -5142,9 +5142,14 @@ async function startVisitCoopDesktop(game: VisitCoopGameId): Promise<void> {
   engine?.stop();
   coopTransitionOverlay.showLoading({
     game,
-    title: game === 'cafe' ? '双猫咖啡吧台' : '双猫大帆船',
+    title: game === 'cafe' ? '双猫咖啡吧台' : game === 'gomoku' ? '双猫五子棋' : '双猫大帆船',
     badge: `${previewHostNick} × ${previewPeerNick}`,
-    subtitle: game === 'cafe' ? '正在预热浓缩机与双人拉花台…' : '正在展开海面与双猫钓竿…',
+    subtitle:
+      game === 'cafe'
+        ? '正在预热浓缩机与双人拉花台…'
+        : game === 'gomoku'
+          ? '正在铺开木质棋盘与黑白棋盒…'
+          : '正在展开海面与双猫钓竿…',
     progress: 0.16,
     onCancel: () => stopVisitCoopDesktop(false),
   });
@@ -5169,7 +5174,9 @@ async function startVisitCoopDesktop(game: VisitCoopGameId): Promise<void> {
     const mod =
       game === 'cafe'
         ? (await import('./visit/demos/catCafeDuoDemo')).createCatCafeDuoDemo()
-        : (await import('./visit/demos/dualFishingDemo')).createDualFishingDemo();
+        : game === 'gomoku'
+          ? (await import('./visit/demos/dualGomokuDemo')).createDualGomokuDemo()
+          : (await import('./visit/demos/dualFishingDemo')).createDualFishingDemo();
     if (seq !== visitCoopLaunchSeq) {
       return;
     }
@@ -5255,7 +5262,7 @@ async function startVisitCoopDesktop(game: VisitCoopGameId): Promise<void> {
         },
         sendRelay: isLivePeer
           ? (payload) => {
-              if (payload.t === 'v_fish_exit' || payload.t === 'v_cafe_exit') {
+              if (payload.t === 'v_fish_exit' || payload.t === 'v_cafe_exit' || payload.t === 'v_gomoku_exit') {
                 if (visitCoopExitNotifiedSeq === seq) return;
                 visitCoopExitNotifiedSeq = seq;
               }
@@ -5362,6 +5369,21 @@ function registerBuiltinDesktopActivities(): void {
       await startVisitCoopDesktop('cafe');
     },
   });
+  registerOnce({
+    id: 'dual-gomoku',
+    source: 'builtin',
+    tier: 'desktop-exclusive',
+    players: 'duo',
+    title: '双猫五子棋',
+    async mount(ctx) {
+      ctx.scope.add(() => {
+        if (activeVisitCoopGame === 'gomoku' || visitCoopLoadingGame === 'gomoku') {
+          stopVisitCoopDesktop(false);
+        }
+      });
+      await startVisitCoopDesktop('gomoku');
+    },
+  });
 }
 registerBuiltinDesktopActivities();
 
@@ -5394,15 +5416,18 @@ async function ensureDesktopVisitInitialized(): Promise<DesktopVisitManager> {
     onVisitEnteredLive: () => exitAllSoloGamesForVisit(),
     onRemoteCoopMessage: (msg) => {
       const t = String(msg.t || '');
-      if (t === 'v_fish_exit' || t === 'v_cafe_exit') {
-        const exitedGame: VisitCoopGameId = t === 'v_cafe_exit' ? 'cafe' : 'fishing';
+      if (t === 'v_fish_exit' || t === 'v_cafe_exit' || t === 'v_gomoku_exit') {
+        const exitedGame: VisitCoopGameId =
+          t === 'v_cafe_exit' ? 'cafe' : t === 'v_gomoku_exit' ? 'gomoku' : 'fishing';
         const curGame = activeVisitCoopGame ?? visitCoopLoadingGame;
         if (curGame !== exitedGame) return;
         stopVisitCoopDesktop(true);
         showUpdateToast(
           exitedGame === 'cafe'
             ? '🚪 好友已结束猫咖，回到串门模式啦~'
-            : '🚪 好友已结束一起钓鱼，回到串门模式啦~',
+            : exitedGame === 'gomoku'
+              ? '🚪 好友已结束双猫五子棋，回到串门模式啦~'
+              : '🚪 好友已结束一起钓鱼，回到串门模式啦~',
           { autoHideMs: 3600, kind: 'transient' },
         );
         return;
@@ -9790,7 +9815,7 @@ async function bootstrap(): Promise<void> {
         Boolean(
           target instanceof HTMLElement &&
             target.closest(
-              '#overhead-stack, #update-toast, #cafe-top-bar, #piano-top-bar, #skill-dock, #companion-lamp-close, #companion-localhost-bar, #visit-coop-desktop-layer, #visit-knock-card, #visit-outgoing-invite-bar, #kc-coop-transition-overlay, .df-mode-consent-bar, .kcd-consent-bar, .kc-piano-consent-bar',
+              '#overhead-stack, #update-toast, #cafe-top-bar, #piano-top-bar, #skill-dock, #companion-lamp-close, #companion-localhost-bar, #visit-coop-desktop-layer, #visit-knock-card, #visit-outgoing-invite-bar, #kc-coop-transition-overlay, .df-mode-consent-bar, .kcd-consent-bar, .kc-piano-consent-bar, .dg-consent',
             ),
         );
       window.addEventListener('pointermove', (e) => {

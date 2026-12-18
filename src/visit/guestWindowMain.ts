@@ -1207,6 +1207,11 @@ document.getElementById('vg-game-cafe')?.addEventListener('click', (e) => {
   setActivePopover('none');
   emitAction({ action: 'invite-game', game: 'cafe' });
 });
+document.getElementById('vg-game-gomoku')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setActivePopover('none');
+  emitAction({ action: 'invite-game', game: 'gomoku' });
+});
 document.getElementById('vg-toy-snap')?.addEventListener('click', (e) => {
   e.stopPropagation();
   setActivePopover('none');

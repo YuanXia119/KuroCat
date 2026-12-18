@@ -293,8 +293,43 @@ interface PianoPickerCatalogItem {
   sourceKind?: 'mcp' | 'local';
 }
 
-type OutgoingInviteKind = 'piano' | 'fishing' | 'cafe';
+type OutgoingInviteKind = 'piano' | 'fishing' | 'cafe' | 'gomoku';
 type OutgoingBarKind = 'knock' | OutgoingInviteKind;
+
+function parseCoopGameId(raw: unknown): VisitCoopGameId | null {
+  if (raw === 'cafe' || raw === 'fishing' || raw === 'gomoku') return raw;
+  return null;
+}
+
+function getCoopGameMeta(game: VisitCoopGameId): {
+  emoji: string;
+  label: string;
+  acceptLabel: string;
+  invitePrompt: (nick: string) => string;
+} {
+  if (game === 'cafe') {
+    return {
+      emoji: '☕',
+      label: '双猫咖啡厅',
+      acceptLabel: '☕ 接受开店',
+      invitePrompt: (nick) => `☕ ${nick} 邀请你一起开双猫咖啡厅！`,
+    };
+  }
+  if (game === 'gomoku') {
+    return {
+      emoji: '⚫',
+      label: '双猫五子棋',
+      acceptLabel: '⚫ 接受对弈',
+      invitePrompt: (nick) => `⚫ ${nick} 邀请你一起下实时双猫五子棋！`,
+    };
+  }
+  return {
+    emoji: '🎣',
+    label: '双猫钓鱼',
+    acceptLabel: '🎣 接受开钓',
+    invitePrompt: (nick) => `🎣 ${nick} 邀请你一起出海双猫钓鱼！`,
+  };
+}
 
 interface OutgoingInviteState {
   kind: OutgoingInviteKind;
@@ -1670,6 +1705,10 @@ export class DesktopVisitManager {
       const label = `☕ 邀请 ${peer} 开咖啡厅中…`;
       return { label, tooltip: `正在邀请 ${peer} 开双猫咖啡厅，点击右侧取消` };
     }
+    if (bar.kind === 'gomoku') {
+      const label = `⚫ 邀请 ${peer} 下五子棋中…`;
+      return { label, tooltip: `正在邀请 ${peer} 下实时双猫五子棋，点击右侧取消` };
+    }
     const label = `🎣 邀请 ${peer} 钓鱼中…`;
     return { label, tooltip: `正在邀请 ${peer} 玩双猫钓鱼，点击右侧取消` };
   }
@@ -2740,8 +2779,8 @@ export class DesktopVisitManager {
   public getDesiredHeadroom(stageW: number, stageH: number, pianoActive: boolean): { top: number; horiz: number } {
     const activeCoop = this.host.getActiveCoopGame?.() ?? null;
     if (activeCoop) {
-      const targetW = activeCoop === 'cafe' ? 540 : 540;
-      const targetH = activeCoop === 'cafe' ? 430 : 380;
+      const targetW = 540;
+      const targetH = activeCoop === 'gomoku' ? 500 : activeCoop === 'cafe' ? 430 : 380;
       return {
         top: Math.max(0, Math.min(340, Math.round(targetH - Math.max(120, stageH || 240)))),
         horiz: Math.max(0, Math.min(440, Math.round(targetW - Math.max(140, stageW || 260)))),
@@ -4224,6 +4263,11 @@ export class DesktopVisitManager {
       this.toggleToyPopover(false);
       this.inviteOrOpenCoopGame('cafe');
     });
+    document.getElementById('btn-game-gomoku')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleToyPopover(false);
+      this.inviteOrOpenCoopGame('gomoku');
+    });
     document.getElementById('btn-game-piano')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.toggleToyPopover(false);
@@ -5643,11 +5687,9 @@ export class DesktopVisitManager {
     this.pendingFriendReqCard = null;
     this.pendingPianoInvite = null;
     this.pendingGameInvite = invite;
-    const isCafe = invite.game === 'cafe';
-    this.knockTitleEl.textContent = isCafe
-      ? `☕ ${invite.fromNick} 邀请你一起开双猫咖啡厅！`
-      : `🎣 ${invite.fromNick} 邀请你一起出海双猫钓鱼！`;
-    this.btnAcceptEl.textContent = isCafe ? '☕ 接受开店' : '🎣 接受开钓';
+    const meta = getCoopGameMeta(invite.game);
+    this.knockTitleEl.textContent = meta.invitePrompt(invite.fromNick);
+    this.btnAcceptEl.textContent = meta.acceptLabel;
     this.btnDeclineEl.textContent = '稍后';
     this.knockCardEl.classList.remove('hidden');
     this.syncMainPriorityOnTop();
@@ -5678,8 +5720,7 @@ export class DesktopVisitManager {
 
   private inviteOrOpenCoopGame(game: VisitCoopGameId): void {
     if (!this.room) return;
-    const label = game === 'cafe' ? '双猫咖啡厅' : '双猫钓鱼';
-    const emoji = game === 'cafe' ? '☕' : '🎣';
+    const { label, emoji } = getCoopGameMeta(game);
     if (this.demoMode) {
       this.clearOutgoingInvite(false);
       this.showHostBubble(`${emoji} 双猫模式启动：${label}！`, 2400);
@@ -5710,7 +5751,7 @@ export class DesktopVisitManager {
     if (!this.demoMode) {
       this.client.sendRelay({ t: 'v_game_invite_reply', game: invite.game, accept: true });
     }
-    const emoji = invite.game === 'cafe' ? '☕' : '🎣';
+    const { emoji } = getCoopGameMeta(invite.game);
     this.showHostBubble(`${emoji} 走起！正在进入双猫舞台…`, 2200);
     this.launchCoopGameWindow(invite.game);
     this.scheduleHitRectSync();
@@ -6655,7 +6696,7 @@ export class DesktopVisitManager {
     }
     if (t === 'v_game_invite') {
       if (!this.room) return;
-      const game: VisitCoopGameId = msg.game === 'cafe' ? 'cafe' : 'fishing';
+      const game: VisitCoopGameId = parseCoopGameId(msg.game) ?? 'fishing';
       this.showIncomingGameInvite({
         fromUid: this.room.peer.uid,
         fromNick: this.getPeerDisplayName(),
@@ -6664,10 +6705,10 @@ export class DesktopVisitManager {
       return;
     }
     if (t === 'v_game_invite_cancel') {
-      const cancelGame = msg.game === 'cafe' ? 'cafe' : msg.game === 'fishing' ? 'fishing' : null;
+      const cancelGame = parseCoopGameId(msg.game);
       if (this.pendingGameInvite && (!cancelGame || this.pendingGameInvite.game === cancelGame)) {
         const peerName = this.getPeerDisplayName();
-        const emoji = this.pendingGameInvite.game === 'cafe' ? '☕' : '🎣';
+        const { emoji } = getCoopGameMeta(this.pendingGameInvite.game);
         this.pendingGameInvite = null;
         document.body.classList.remove('visit-knock-priority');
         this.knockCardEl.classList.add('hidden');
@@ -6684,9 +6725,8 @@ export class DesktopVisitManager {
     if (t === 'v_game_invite_reply') {
       if (!this.room) return;
       const displayPeer = this.getPeerDisplayName();
-      const game: VisitCoopGameId = msg.game === 'cafe' ? 'cafe' : 'fishing';
-      const label = game === 'cafe' ? '双猫咖啡厅' : '双猫钓鱼';
-      const emoji = game === 'cafe' ? '☕' : '🎣';
+      const game: VisitCoopGameId = parseCoopGameId(msg.game) ?? 'fishing';
+      const { label, emoji } = getCoopGameMeta(game);
       if (!msg.accept) {
         if (this.outgoingInvite?.kind === game) {
           this.clearOutgoingInvite(false);
@@ -6707,14 +6747,16 @@ export class DesktopVisitManager {
       this.launchCoopGameWindow(game);
       return;
     }
-    if (t.startsWith('v_fish_') || t.startsWith('v_cafe_')) {
-      if (t === 'v_fish_exit' || t === 'v_cafe_exit') {
+    if (t.startsWith('v_fish_') || t.startsWith('v_cafe_') || t.startsWith('v_gomoku_')) {
+      const isExitMsg = t === 'v_fish_exit' || t === 'v_cafe_exit' || t === 'v_gomoku_exit';
+      if (isExitMsg) {
         this.clearCoopRemoteExitFailsafeTimer();
       }
       this.host.onRemoteCoopMessage?.(msg);
-      if (t === 'v_fish_exit' || t === 'v_cafe_exit') {
-        const exitedGame: VisitCoopGameId = t === 'v_cafe_exit' ? 'cafe' : 'fishing';
-        const label = exitedGame === 'cafe' ? '双猫咖啡厅' : '双猫钓鱼';
+      if (isExitMsg) {
+        const exitedGame: VisitCoopGameId =
+          t === 'v_cafe_exit' ? 'cafe' : t === 'v_gomoku_exit' ? 'gomoku' : 'fishing';
+        const { label } = getCoopGameMeta(exitedGame);
         if (this.pendingGameInvite?.game === exitedGame) {
           this.pendingGameInvite = null;
           document.body.classList.remove('visit-knock-priority');
