@@ -59,6 +59,11 @@ const QUICK_EMOTES: ReadonlyArray<{ id: string; label: string; text: string; moo
   { id: 'gg', label: '🐾 承让啦', text: '🐾 嘿嘿，承让承让~', mood: 'happy' },
 ];
 
+function getQuickEmoteById(id: unknown): (typeof QUICK_EMOTES)[number] | null {
+  if (typeof id !== 'string') return null;
+  return QUICK_EMOTES.find((emote) => emote.id === id) ?? null;
+}
+
 // =============================================================================
 // 1. PURE GOMOKU ENGINE + RENJU CHECKER + DEMO AI FALLBACK
 // =============================================================================
@@ -83,6 +88,25 @@ function buildBoardFromMoves(moves: readonly MoveRec[]): Uint8Array[] {
     if (inBounds(m.r, m.c)) b[m.r][m.c] = m.color;
   }
   return b;
+}
+
+function sanitizeStateMoves(raw: unknown): MoveRec[] | null {
+  if (!Array.isArray(raw) || raw.length > BOARD_SIZE * BOARD_SIZE) return null;
+  const occupied = new Uint8Array(BOARD_SIZE * BOARD_SIZE);
+  const sanitized: MoveRec[] = [];
+  for (const [index, item] of raw.entries()) {
+    if (!item || typeof item !== 'object') return null;
+    const value = item as Record<string, unknown>;
+    if (!Number.isInteger(value.r) || !Number.isInteger(value.c)) return null;
+    const r = Number(value.r);
+    const c = Number(value.c);
+    if (!inBounds(r, c)) return null;
+    const cell = r * BOARD_SIZE + c;
+    if (occupied[cell]) return null;
+    occupied[cell] = 1;
+    sanitized.push({ r, c, color: (index % 2 === 0 ? BLACK : WHITE) as StoneColor });
+  }
+  return sanitized;
 }
 
 function formatCoord(r: number, c: number): string {
@@ -332,7 +356,15 @@ function chooseDemoAiMove(board: Uint8Array[], aiColor: StoneColor, renju: boole
 function safeColor(raw: string | null | undefined, fallback: string): string {
   if (!raw || typeof raw !== 'string') return fallback;
   const s = raw.trim();
-  if (/^#[0-9a-fA-F]{3,8}$/.test(s) || /^rgba?\([^)]{3,40}\)$/.test(s)) return s;
+  if (/^#[0-9a-fA-F]{3,8}$/.test(s)) return s;
+  const match = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(0|1|0?\.\d+))?\s*\)$/.exec(s);
+  if (match) {
+    const channels = match.slice(1, 4).map(Number);
+    const alpha = match[4] === undefined ? 1 : Number(match[4]);
+    if (channels.every((channel) => channel >= 0 && channel <= 255) && alpha >= 0 && alpha <= 1) {
+      return s;
+    }
+  }
   return fallback;
 }
 
@@ -1758,10 +1790,10 @@ export function createDualGomokuDemo(): CoopDemoModule {
     }
 
     if (t === 'v_gomoku_emote') {
-      const text = typeof msg.text === 'string' ? msg.text.slice(0, 36) : '🐾';
-      const mood = (msg.mood === 'happy' || msg.mood === 'surprised' || msg.mood === 'think' ? msg.mood : 'happy') as AvatarMood;
-      setMood('peer', mood, 2600);
-      showAvatarBubble('peer', text, 2800);
+      const emote = getQuickEmoteById(msg.id);
+      if (!emote) return;
+      setMood('peer', emote.mood, 2600);
+      showAvatarBubble('peer', emote.text, 2800);
       audio?.playNotice();
       return;
     }
@@ -1780,20 +1812,20 @@ export function createDualGomokuDemo(): CoopDemoModule {
     }
 
     if (t === 'v_gomoku_state_sync') {
-      const rSeq = Math.max(1, Number(msg.round ?? 1));
-      const rawMoves = Array.isArray(msg.moves) ? msg.moves : [];
-      if (rSeq > roundSeq || (rSeq === roundSeq && rawMoves.length > moves.length)) {
+      const rawRound = Number(msg.round ?? 1);
+      const rSeq = Number.isInteger(rawRound) && rawRound >= 1 && rawRound <= 1_000_000 ? rawRound : null;
+      const sanitizedMoves = sanitizeStateMoves(msg.moves);
+      const rawResignedBy = Number(msg.resignedBy ?? 0);
+      const nextResignedBy = rawResignedBy === BLACK || rawResignedBy === WHITE ? rawResignedBy : rawResignedBy === 0 ? 0 : null;
+      const hScore = Number(msg.hostScore);
+      const gScore = Number(msg.guestScore);
+      const validScores = Number.isInteger(hScore) && Number.isInteger(gScore) && hScore >= 0 && hScore <= 1_000_000 && gScore >= 0 && gScore <= 1_000_000;
+      if (rSeq === null || sanitizedMoves === null || nextResignedBy === null || !validScores) return;
+      if (rSeq > roundSeq || (rSeq === roundSeq && sanitizedMoves.length > moves.length)) {
         roundSeq = rSeq;
         renju = Boolean(msg.renju);
-        moves = rawMoves
-          .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
-          .map((x, idx) => ({
-            r: Number(x.r),
-            c: Number(x.c),
-            color: (idx % 2 === 0 ? BLACK : WHITE) as StoneColor,
-          }))
-          .filter((m) => inBounds(m.r, m.c));
-        resignedBy = Number(msg.resignedBy) === BLACK ? BLACK : Number(msg.resignedBy) === WHITE ? WHITE : 0;
+        moves = sanitizedMoves;
+        resignedBy = nextResignedBy;
         const board = buildBoardFromMoves(moves);
         const last = moves.length > 0 ? moves[moves.length - 1] : null;
         const win = last ? checkWinAt(board, last.r, last.c, renju) : null;
@@ -1810,12 +1842,8 @@ export function createDualGomokuDemo(): CoopDemoModule {
           winner = 0;
           winLine = null;
         }
-        const hScore = Number(msg.hostScore);
-        const gScore = Number(msg.guestScore);
-        if (Number.isFinite(hScore) && Number.isFinite(gScore)) {
-          selfScore = isHostRole() ? hScore : gScore;
-          peerScore = isHostRole() ? gScore : hScore;
-        }
+        selfScore = isHostRole() ? hScore : gScore;
+        peerScore = isHostRole() ? gScore : hScore;
         renderUi();
       }
     }
@@ -1982,7 +2010,7 @@ export function createDualGomokuDemo(): CoopDemoModule {
         b.addEventListener('click', () => {
           setMood('self', em.mood, 2400);
           showAvatarBubble('self', em.text, 2600);
-          sendRelay({ t: 'v_gomoku_emote', id: em.id, text: em.text, mood: em.mood });
+          sendRelay({ t: 'v_gomoku_emote', id: em.id });
         });
         emotesWrap.appendChild(b);
       }
@@ -2194,4 +2222,6 @@ export const __gomokuTestHelpers = {
   detectThreat,
   chooseDemoAiMove,
   formatCoord,
+  sanitizeStateMoves,
+  getQuickEmoteById,
 };

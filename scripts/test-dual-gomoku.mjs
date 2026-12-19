@@ -106,6 +106,23 @@ test('dualGomokuDemo: demo AI takes immediate winning move and blocks opponent 4
   assert.deepEqual(G.chooseDemoAiMove(b, G.WHITE, false), { r: 7, c: 5 });
 });
 
+test('dualGomokuDemo: sanitizes remote state moves and maps only preset emotes', () => {
+  const valid = [
+    { r: 7, c: 7, color: 1 },
+    { r: 7, c: 8, color: 2 },
+  ];
+  assert.deepEqual(G.sanitizeStateMoves(valid), [
+    { r: 7, c: 7, color: G.BLACK },
+    { r: 7, c: 8, color: G.WHITE },
+  ]);
+  assert.equal(G.sanitizeStateMoves([{ r: 7, c: 7 }, { r: 7, c: 7 }]), null, 'duplicate cells rejected');
+  assert.equal(G.sanitizeStateMoves([{ r: 7.5, c: 7 }]), null, 'non-integer row rejected');
+  assert.equal(G.sanitizeStateMoves([{ r: 15, c: 0 }]), null, 'out-of-range row rejected');
+  assert.equal(G.sanitizeStateMoves(new Array(226).fill({ r: 0, c: 0 })), null, 'more than 225 moves rejected');
+  assert.equal(G.getQuickEmoteById('nice')?.text, '✨ 哇，这步棋下得真妙！');
+  assert.equal(G.getQuickEmoteById('remote-free-text'), null, 'unknown emote ids rejected');
+});
+
 test('dualGomokuDemo: wiring & lazy-load architecture guards across main, visit, overlay, and HTML', () => {
   const visitTypes = readRepo('src/visit/visitTypes.ts');
   const overlay = readRepo('src/visit/coopTransitionOverlay.ts');
@@ -129,4 +146,8 @@ test('dualGomokuDemo: wiring & lazy-load architecture guards across main, visit,
 
   // Safari <15.4 & WebKitGTK compatibility check
   assert.doesNotMatch(gomokuTs, /\bObject\.hasOwn\b|\bstructuredClone\b|\.replaceAll\(/);
+  assert.match(gomokuTs, /channels\.every\(\(channel\) => channel >= 0 && channel <= 255\)/);
+  assert.match(gomokuTs, /getQuickEmoteById\(msg\.id\)/);
+  assert.match(gomokuTs, /sanitizeStateMoves\(msg\.moves\)/);
+  assert.match(gomokuTs, /raw\.length > BOARD_SIZE \* BOARD_SIZE/);
 });
